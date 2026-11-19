@@ -265,8 +265,7 @@ impl<C: CatalogInfo> PgAttributeTable<C> {
             _ if ty.oid() >= 1000 => (-1, false, "i", "x"), // array types
             _ => (-1, false, "i", "x"),
         };
-        (ty.oid(), len, by_val, align, storage)
-    }
+        (ty.oid(), len, by_val, align, storage)    }
 }
 
 impl<C: CatalogInfo> PartitionStream for PgAttributeTable<C> {

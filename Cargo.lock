@@ -2540,6 +2540,7 @@ dependencies = [
  "rust_decimal",
  "rustls-pemfile",
  "rustls-pki-types",
+ "serde_json",
  "socket2",
  "tokio",
  "tokio-rustls",

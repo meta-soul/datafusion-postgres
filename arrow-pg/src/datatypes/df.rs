@@ -476,7 +476,6 @@ fn numeric_binary_to_text(raw: &[u8]) -> Result<String, Box<dyn std::error::Erro
     }
     Ok(text)
 }
-
 /// The binary form of `jsonb` starts with a one-byte format version (1); the
 /// remaining bytes are the JSON document. `json` has no version header.
 #[derive(Debug)]

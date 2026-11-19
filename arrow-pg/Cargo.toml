@@ -33,7 +33,10 @@ pg_interval = { version = "0.6" }
 pgwire = { workspace = true, default-features = false, features = ["server-api", "pg-ext-types", "pg-type-chrono"] }
 postgres-types = { workspace = true, features = ["with-uuid-1", "with-chrono-0_4"] }
 rust_decimal.workspace = true
+<<<<<<< HEAD
 uuid = { version = "1", features = ["v4"] }
+=======
+>>>>>>> 18991e5 (feat(jsonb): support Postgres json and jsonb wire types)
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 postgis = { version = "0.9", optional = true }
 geo-postgis = { version = "0.2", optional = true }

@@ -306,7 +306,6 @@ pub fn array_type_for(element: &Type) -> Option<Type> {
         _ => return None,
     })
 }
-
 /// Map an oid-alias kind name ([`PG_OID_ALIAS_KEY`] value) to its Postgres
 /// [`Type`], e.g. `"oid"` -> OID 26, `"regtype"` -> OID 2206.
 ///
@@ -403,7 +402,6 @@ pub fn field_into_pg_type(field: &Arc<Field>) -> PgWireResult<Type> {
         Some("bpchar") => return Ok(Type::BPCHAR),
         _ => {}
     }
-
     // A pg.json-tagged column with the Arrow canonical JSON extension is a
     // Postgres json/jsonb column. Check this before the generic extension
     // dispatch so jsonb wins over the canonical extension's default `json`.

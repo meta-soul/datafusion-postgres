@@ -137,8 +137,7 @@ pub fn parameter_override_types(plan: &LogicalPlan) -> HashMap<String, Type> {
                         &std::sync::Arc::new(field.clone()),
                     ) {
                         overrides.insert(id.to_string(), ty);
-                    }
-                }
+                    }                }
                 Ok(TreeNodeRecursion::Continue)
             });
         }
