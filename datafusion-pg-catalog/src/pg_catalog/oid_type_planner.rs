@@ -123,7 +123,7 @@ impl PgOidTypePlanner {
             }
             _ => return None,
         };
-        let metadata = [
+        let metadata: datafusion::arrow::datatypes::Metadata = [
             (
                 "ARROW:extension:name".to_string(),
                 arrow_pg::datatypes::ARROW_JSON_EXTENSION_NAME.to_string(),

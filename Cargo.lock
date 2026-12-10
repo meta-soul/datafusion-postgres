@@ -582,7 +582,7 @@ dependencies = [
  "geo-postgis",
  "geo-traits",
  "geoarrow",
- "geoarrow-schema",
+ "geoarrow-schema 0.10.0",
  "pg_interval",
  "pgwire",
  "postgis",
@@ -3043,12 +3043,12 @@ dependencies = [
 
 [[package]]
 name = "geoarrow"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8c285057d2640084168e74e9b11adcc3e1973498cc6acf423ed0416e6fbd2a4"
+checksum = "9eb48f90caa24d0483b8c652b9e783dce85070fb538b66a5f153c8611c5f55e4"
 dependencies = [
- "geoarrow-array",
- "geoarrow-schema",
+ "geoarrow-array 0.10.0",
+ "geoarrow-schema 0.10.0",
 ]
 
 [[package]]
@@ -3061,7 +3061,23 @@ dependencies = [
  "arrow-buffer 59.3.0",
  "arrow-schema 59.3.0",
  "geo-traits",
- "geoarrow-schema",
+ "geoarrow-schema 0.9.0",
+ "num-traits",
+ "wkb",
+ "wkt",
+]
+
+[[package]]
+name = "geoarrow-array"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c947ced364ad8a7b06f9e841277e775dcb3a2f2939acdc9ea8079fb9c8a42ee7"
+dependencies = [
+ "arrow-array 60.2.0",
+ "arrow-buffer 60.2.0",
+ "arrow-schema 60.2.0",
+ "geo-traits",
+ "geoarrow-schema 0.10.0",
  "num-traits",
  "wkb",
  "wkt",
@@ -3077,8 +3093,8 @@ dependencies = [
  "arrow-buffer 59.3.0",
  "geo",
  "geo-traits",
- "geoarrow-array",
- "geoarrow-schema",
+ "geoarrow-array 0.9.0",
+ "geoarrow-schema 0.9.0",
 ]
 
 [[package]]
@@ -3088,6 +3104,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ec8b1c883eac8a4f163bfd59c4cbfcc4d857948b7a7a9b38482e537482354c5"
 dependencies = [
  "arrow-schema 59.3.0",
+ "geo-traits",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "geoarrow-schema"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d636e7ad5bdd26a16eb916c29635b82671c5d2561ca64a86f883223a697cc59"
+dependencies = [
+ "arrow-schema 60.2.0",
  "geo-traits",
  "serde",
  "serde_json",
@@ -3107,9 +3136,9 @@ dependencies = [
  "datafusion 55.3.0",
  "geo",
  "geo-traits",
- "geoarrow-array",
+ "geoarrow-array 0.9.0",
  "geoarrow-expr-geo",
- "geoarrow-schema",
+ "geoarrow-schema 0.9.0",
  "geohash",
  "thiserror 1.0.69",
  "wkt",
