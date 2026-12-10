@@ -973,7 +973,7 @@ const REG_CAST_SPECS: &[RegCastSpec] = &[
     // names such as 'pg_catalog.array_in'; pg_proc stores the bare name.
     RegCastSpec {
         type_name: "regproc",
-        query: "SELECT oid FROM pg_catalog.pg_proc WHERE proname = split_part($1, '.', 2)",
+        query: "SELECT proname FROM pg_catalog.pg_proc WHERE proname = split_part($1, '.', 2)",
     },
 ];
 
@@ -1549,12 +1549,12 @@ mod tests {
         assert_rewrite!(
             &rules,
             "SELECT 'array_in'::regproc",
-            "SELECT (SELECT oid FROM pg_catalog.pg_proc WHERE proname = split_part('array_in', '.', 2))"
+            "SELECT (SELECT proname FROM pg_catalog.pg_proc WHERE proname = split_part('array_in', '.', 2))"
         );
         assert_rewrite!(
             &rules,
             "SELECT 'pg_catalog.array_in'::regproc",
-            "SELECT (SELECT oid FROM pg_catalog.pg_proc WHERE proname = split_part('pg_catalog.array_in', '.', 2))"
+            "SELECT (SELECT proname FROM pg_catalog.pg_proc WHERE proname = split_part('pg_catalog.array_in', '.', 2))"
         );
         assert_rewrite!(
             &rules,
