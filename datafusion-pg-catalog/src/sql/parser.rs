@@ -124,6 +124,39 @@ const BLACKLIST_SQL_MAPPING: &[(&str, &str)] = &[
 "SELECT NULL::TEXT AS schema_name, NULL::TEXT AS type_name WHERE false"
     ),
 
+    // psql \d <table> -- column defaults and collations
+    //
+    // The catalog keys are unique: (adrelid, adnum) in pg_attrdef and oid in
+    // pg_type and pg_collation. LEFT JOINs preserve both the attribute row and
+    // the NULLs for absent defaults and collations. Replace only the prefix so
+    // the original WHERE clause (including the relation OID) survives.
+    (
+"SELECT a.attname,
+        pg_catalog.format_type(a.atttypid, a.atttypmod),
+        (SELECT pg_catalog.pg_get_expr(d.adbin, d.adrelid, true)
+         FROM pg_catalog.pg_attrdef d
+         WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum AND a.atthasdef),
+        a.attnotnull,
+        (SELECT c.collname FROM pg_catalog.pg_collation c, pg_catalog.pg_type t
+         WHERE c.oid = a.attcollation AND t.oid = a.atttypid AND a.attcollation <> t.typcollation) AS attcollation,
+        a.attidentity,
+        a.attgenerated
+      FROM pg_catalog.pg_attribute a
+      WHERE",
+"SELECT a.attname,
+        pg_catalog.format_type(a.atttypid, a.atttypmod),
+        CASE WHEN d.adrelid IS NOT NULL THEN pg_catalog.pg_get_expr(d.adbin, d.adrelid, true) END AS pg_get_expr,
+        a.attnotnull,
+        c.collname AS attcollation,
+        a.attidentity,
+        a.attgenerated
+      FROM pg_catalog.pg_attribute a
+      LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum AND a.atthasdef
+      LEFT JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
+      LEFT JOIN pg_catalog.pg_collation c ON c.oid = a.attcollation AND a.attcollation <> t.typcollation
+      WHERE"
+    ),
+
     // psql \d <table> -- row policies (polrelid bound via the $1 wildcard)
     //
     // Blocked by: the `array(SELECT ...)` array constructor (here over a
