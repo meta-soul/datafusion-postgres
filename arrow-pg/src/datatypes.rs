@@ -212,6 +212,21 @@ pub fn pg_type_name(field: &Field) -> Option<&str> {
     field.metadata().get(PG_TYPE_KEY).map(String::as_str)
 }
 
+/// Arrow canonical UUID extension name. The storage type is
+/// `FixedSizeBinary(16)`.
+pub const ARROW_UUID_EXTENSION_NAME: &str = "arrow.uuid";
+
+/// True when the field is a Postgres `uuid` column.
+pub fn is_pg_uuid_field(field: &Field) -> bool {
+    field.extension_type_name() == Some(ARROW_UUID_EXTENSION_NAME)
+        || pg_type_name(field) == Some("uuid")
+}
+
+/// True when `field` carries the money marker.
+pub fn is_pg_money_field(field: &Field) -> bool {
+    pg_type_name(field) == Some("money")
+}
+
 /// Map an oid-alias kind name ([`PG_OID_ALIAS_KEY`] value) to its Postgres
 /// [`Type`], e.g. `"oid"` -> OID 26, `"regtype"` -> OID 2206.
 ///
@@ -292,9 +307,36 @@ pub fn field_into_pg_type(field: &Arc<Field>) -> PgWireResult<Type> {
         return Ok(pg_vector_type());
     }
 
+    // Arrow canonical UUID extension (FixedSizeBinary(16)).
+    if is_pg_uuid_field(field) {
+        return Ok(Type::UUID);
+    }
+
+    // PostgreSQL money is stored as an Arrow decimal, but reports the MONEY
+    // OID. The marker is explicit because the physical type is NUMERIC.
+    if is_pg_money_field(field) && matches!(field.data_type(), DataType::Decimal128(_, _)) {
+        return Ok(Type::MONEY);
+    }
+
+    match pg_type_name(field) {
+        Some("varchar") => return Ok(Type::VARCHAR),
+        Some("bpchar") => return Ok(Type::BPCHAR),
+        _ => {}
+    }
+
+    // A pg.json-tagged column with the Arrow canonical JSON extension is a
+    // Postgres json/jsonb column. Check this before the generic extension
+    // dispatch so jsonb wins over the canonical extension's default `json`.
+    if let Some(json_type) = pg_json_type(field) {
+        return Ok(json_type);
+    }
+
     let arrow_type = field.data_type();
 
     match field.extension_type_name() {
+        // The Arrow canonical JSON extension without a `pg.json` marker is a
+        // Postgres `json` column.
+        Some(ARROW_JSON_EXTENSION_NAME) => Ok(Type::JSON),
         // As of arrow 56, there are additional extension logical type that is
         // defined using field metadata, for instance, json or geo.
         //
