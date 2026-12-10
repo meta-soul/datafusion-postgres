@@ -171,6 +171,47 @@ pub const PG_VECTOR_TYPE_OID: u32 = 16385;
 /// pick the right encoding per result format.
 pub const PG_CHAR_KEY: &str = "pg.char";
 
+/// Arrow canonical JSON extension name.
+pub const ARROW_JSON_EXTENSION_NAME: &str = "arrow.json";
+
+/// Field metadata key marking a UTF-8 Arrow field as a Postgres `json` or
+/// `jsonb` column.
+///
+/// The value is `"json"` or `"jsonb"`. A field carrying this marker must also
+/// carry [`ARROW_JSON_EXTENSION_NAME`]; the marker is what distinguishes a
+/// Postgres `jsonb` column from the canonical Arrow JSON extension (which maps
+/// to Postgres `json` on its own).
+pub const PG_JSON_KEY: &str = "pg.json";
+
+/// The Postgres JSON type named by a [`PG_JSON_KEY`] marker, if the field is
+/// both marked and carries the Arrow canonical JSON extension.
+///
+/// Requiring the extension marker keeps `jsonb_col::text` a `TEXT` cast:
+/// DataFusion's type-only cast propagates field metadata while stripping the
+/// extension keys, so the stale `pg.json` marker alone must not claim JSON.
+pub fn pg_json_type(field: &Field) -> Option<Type> {
+    let kind = field.metadata().get(PG_JSON_KEY)?;
+    if field.extension_type_name() != Some(ARROW_JSON_EXTENSION_NAME) {
+        return None;
+    }
+    match kind.as_str() {
+        "json" => Some(Type::JSON),
+        "jsonb" => Some(Type::JSONB),
+        _ => None,
+    }
+}
+
+/// Field metadata key carrying the semantic PostgreSQL type when the Arrow
+/// physical type is ambiguous. Values are lower-case PostgreSQL type names
+/// (`uuid`, `varchar`, `bpchar`, `money`, `time`, `interval`, `numeric`,
+/// `timestamp`, `timestamptz`).
+pub const PG_TYPE_KEY: &str = "pg.type";
+
+/// The semantic PostgreSQL type name stored on `field`, if any.
+pub fn pg_type_name(field: &Field) -> Option<&str> {
+    field.metadata().get(PG_TYPE_KEY).map(String::as_str)
+}
+
 /// Map an oid-alias kind name ([`PG_OID_ALIAS_KEY`] value) to its Postgres
 /// [`Type`], e.g. `"oid"` -> OID 26, `"regtype"` -> OID 2206.
 ///
