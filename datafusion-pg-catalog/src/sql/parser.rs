@@ -128,7 +128,8 @@ const BLACKLIST_SQL_MAPPING: &[(&str, &str)] = &[
     // The catalog keys are unique: (adrelid, adnum) in pg_attrdef and oid in
     // pg_type and pg_collation. LEFT JOINs preserve both the attribute row and
     // the NULLs for absent defaults and collations. Replace only the prefix so
-    // the original WHERE clause (including the relation OID) survives.    (
+    // the original WHERE clause (including the relation OID) survives.
+    (
 "SELECT a.attname,
         pg_catalog.format_type(a.atttypid, a.atttypmod),
         (SELECT pg_catalog.pg_get_expr(d.adbin, d.adrelid, true)
