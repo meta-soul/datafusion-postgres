@@ -503,6 +503,205 @@ where
 /// This is what lets semantically-typed parameters (e.g. a pgvector `vector`
 /// bound to a `vector(n)` column) be decoded with their real wire format rather
 /// than the physical Arrow type mapping (`FixedSizeList` -> `float4[]`).
+/// A UUID parameter, decoded from either PostgreSQL's 16-byte binary form or
+/// its canonical text form.
+#[derive(Debug, Clone, Copy)]
+struct UuidParam([u8; 16]);
+
+impl UuidParam {
+    fn canonical_text(self) -> String {
+        uuid::Uuid::from_bytes(self.0).hyphenated().to_string()
+    }
+}
+
+impl<'a> postgres_types::FromSql<'a> for UuidParam {
+    fn from_sql(
+        _ty: &Type,
+        raw: &'a [u8],
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        if raw.len() != 16 {
+            return Err("uuid parameter must be exactly 16 bytes".into());
+        }
+        let mut value = [0u8; 16];
+        value.copy_from_slice(raw);
+        Ok(Self(value))
+    }
+
+    fn accepts(ty: &Type) -> bool {
+        ty.oid() == 2950 || ty.oid() == 2951
+    }
+}
+
+impl<'a> pgwire::types::FromSqlText<'a> for UuidParam {
+    fn from_sql_text(
+        _ty: &Type,
+        input: &'a [u8],
+        _format_options: &FormatOptions,
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        let text = std::str::from_utf8(input)?;
+        let uuid = uuid::Uuid::parse_str(text.trim())?;
+        Ok(Self(*uuid.as_bytes()))
+    }
+}
+
+/// A money parameter, decoded from int64 cents (binary) or PostgreSQL's
+/// text form.
+#[derive(Debug, Clone, Copy)]
+struct MoneyParam(i64);
+
+impl<'a> postgres_types::FromSql<'a> for MoneyParam {
+    fn from_sql(
+        _ty: &Type,
+        raw: &'a [u8],
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        if raw.len() != 8 {
+            return Err("money parameter must be exactly 8 bytes".into());
+        }
+        Ok(Self(i64::from_be_bytes([
+            raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
+        ])))
+    }
+
+    fn accepts(ty: &Type) -> bool {
+        ty.oid() == 790 || ty.oid() == 791
+    }
+}
+
+impl<'a> pgwire::types::FromSqlText<'a> for MoneyParam {
+    fn from_sql_text(
+        _ty: &Type,
+        input: &'a [u8],
+        _format_options: &FormatOptions,
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        let text = std::str::from_utf8(input)?.trim();
+        Ok(Self(parse_money_text(text)?))
+    }
+}
+
+fn parse_money_text(text: &str) -> Result<i64, Box<dyn std::error::Error + Sync + Send>> {
+    let mut value = text.trim().to_string();
+    let negative = value.starts_with('-') || (value.starts_with('(') && value.ends_with(')'));
+    value = value
+        .trim_start_matches('-')
+        .trim_start_matches('+')
+        .trim_matches('(')
+        .trim_matches(')')
+        .trim_start_matches('$')
+        .replace(',', "");
+    let (whole, fraction) = match value.split_once('.') {
+        Some((whole, fraction)) => (whole, fraction),
+        None => (value.as_str(), ""),
+    };
+    let whole: i128 = if whole.is_empty() { 0 } else { whole.parse()? };
+    let mut fraction = fraction.to_string();
+    if fraction.len() > 2 {
+        let round_up = fraction.as_bytes()[2] >= b'5';
+        fraction.truncate(2);
+        let mut cents: i128 = fraction.parse().unwrap_or(0);
+        if round_up {
+            cents += 1;
+        }
+        let mut cents = whole * 100 + cents;
+        if negative {
+            cents = -cents;
+        }
+        return i64::try_from(cents).map_err(Into::into);
+    }
+    while fraction.len() < 2 {
+        fraction.push('0');
+    }
+    let mut cents = whole * 100 + fraction.parse::<i128>()?;
+    if negative {
+        cents = -cents;
+    }
+    i64::try_from(cents).map_err(Into::into)
+}
+
+/// The binary form of `jsonb` starts with a one-byte format version (1); the
+/// remaining bytes are the JSON document. `json` has no version header.
+#[derive(Debug)]
+struct JsonParam(String);
+
+impl<'a> postgres_types::FromSql<'a> for JsonParam {
+    fn from_sql(
+        ty: &Type,
+        raw: &'a [u8],
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        let raw = if *ty == Type::JSONB {
+            let (version, rest) = raw.split_first().ok_or("empty jsonb binary parameter")?;
+            if *version != 1 {
+                return Err("unsupported jsonb encoding version".into());
+            }
+            rest
+        } else {
+            raw
+        };
+        Ok(JsonParam(std::str::from_utf8(raw)?.to_owned()))
+    }
+
+    fn accepts(ty: &Type) -> bool {
+        matches!(*ty, Type::JSON | Type::JSONB)
+    }
+}
+
+impl<'a> pgwire::types::FromSqlText<'a> for JsonParam {
+    fn from_sql_text(
+        _ty: &Type,
+        input: &'a [u8],
+        _format_options: &FormatOptions,
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        Ok(JsonParam(std::str::from_utf8(input)?.to_owned()))
+    }
+}
+
+/// Validate a `json` value without changing its text.
+fn validate_json(text: &str) -> PgWireResult<()> {
+    serde_json::from_str::<serde_json::Value>(text).map_err(|error| {
+        PgWireError::UserError(Box::new(ErrorInfo::new(
+            "ERROR".to_owned(),
+            "22P02".to_owned(),
+            format!("invalid input syntax for type json: {error}"),
+        )))
+    })?;
+    Ok(())
+}
+
+/// Sort object keys recursively so `jsonb` has a stable text form even when
+/// `serde_json` is built with `preserve_order`.
+fn canonicalize_jsonb(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<_> = map.into_iter().collect();
+            entries.sort_by(|(left, _), (right, _)| left.cmp(right));
+            serde_json::Value::Object(entries.into_iter().collect())
+        }
+        serde_json::Value::Array(values) => {
+            serde_json::Value::Array(values.into_iter().map(canonicalize_jsonb).collect())
+        }
+        other => other,
+    }
+}
+
+/// Parse and canonicalize a `jsonb` value the way PostgreSQL stores it:
+/// duplicate keys keep their last value, object keys are ordered, and
+/// insignificant whitespace is removed.
+fn normalize_jsonb(text: &str) -> PgWireResult<String> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|error| {
+        PgWireError::UserError(Box::new(ErrorInfo::new(
+            "ERROR".to_owned(),
+            "22P02".to_owned(),
+            format!("invalid input syntax for type jsonb: {error}"),
+        )))
+    })?;
+    serde_json::to_string(&canonicalize_jsonb(value)).map_err(|error| {
+        PgWireError::UserError(Box::new(ErrorInfo::new(
+            "ERROR".to_owned(),
+            "XX000".to_owned(),
+            format!("could not serialize jsonb value: {error}"),
+        )))
+    })
+}
+
 pub fn deserialize_parameters_with_server_types<S>(
     portal: &Portal<S>,
     inferenced_types: &[Option<&DataType>],
@@ -762,13 +961,41 @@ where
                 deserialized_params.push(scalar_value);
             }
             Type::UUID => {
-                let value = portal.parameter::<String>(i, &pg_type)?;
-                // Store UUID as string for now
-                deserialized_params.push(ScalarValue::Utf8(value));
+                let value = portal.parameter::<UuidParam>(i, &pg_type)?;
+                let value = value.map(|uuid| uuid.0.to_vec());
+                match inferenced_type {
+                    Some(DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View) => {
+                        deserialized_params.push(ScalarValue::Utf8(value.map(|bytes| {
+                            uuid::Uuid::from_slice(&bytes)
+                                .expect("UUID bytes have a fixed length")
+                                .hyphenated()
+                                .to_string()
+                        })));
+                    }
+                    _ => deserialized_params.push(ScalarValue::FixedSizeBinary(16, value)),
+                }
             }
             Type::JSON | Type::JSONB => {
-                let value = portal.parameter::<String>(i, &pg_type)?;
-                // Store JSON as string for now
+                let value = portal
+                    .parameter::<JsonParam>(i, &pg_type)
+                    .map_err(|error| {
+                        PgWireError::UserError(Box::new(ErrorInfo::new(
+                            "ERROR".to_owned(),
+                            "22P02".to_owned(),
+                            format!("invalid input syntax for type {}: {error}", pg_type.name()),
+                        )))
+                    })?;
+                let value = match value {
+                    Some(JsonParam(text)) => {
+                        if pg_type == Type::JSONB {
+                            Some(normalize_jsonb(&text)?)
+                        } else {
+                            validate_json(&text)?;
+                            Some(text)
+                        }
+                    }
+                    None => None,
+                };
                 deserialized_params.push(ScalarValue::Utf8(value));
             }
             Type::INTERVAL => {
@@ -1079,9 +1306,17 @@ where
             }
             // Advanced types
             Type::MONEY => {
-                let value = portal.parameter::<i64>(i, &pg_type)?;
-                // Store money as int64 (cents)
-                deserialized_params.push(ScalarValue::Int64(value));
+                let value = portal.parameter::<MoneyParam>(i, &pg_type)?;
+                match inferenced_type {
+                    Some(DataType::Decimal128(precision, scale)) => {
+                        deserialized_params.push(ScalarValue::Decimal128(
+                            value.map(|money| i128::from(money.0)),
+                            *precision,
+                            *scale,
+                        ));
+                    }
+                    _ => deserialized_params.push(ScalarValue::Int64(value.map(|money| money.0))),
+                }
             }
             Type::INET => {
                 let value = portal.parameter::<String>(i, &pg_type)?;
